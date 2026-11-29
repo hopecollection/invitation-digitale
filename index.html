@@ -964,6 +964,29 @@
     font-weight: 600;
 }
     
+/* SOUMISSIONS ENREGISTRÉES */
+
+.saved-response {
+    max-width: 600px;
+    margin: 0 auto 25px;
+    padding: 18px 20px;
+    background: #f8f6f2;
+    border: 1px solid #e4d9c8;
+    border-radius: 10px;
+    text-align: left;
+    line-height: 1.7;
+    color: #51483d;
+}
+.saved-response p { margin: 8px 0; }
+.saved-response blockquote {
+    margin: 12px 0 0;
+    padding: 12px 15px;
+    border-left: 3px solid #a88958;
+    background: white;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 /* LIVRE D'OR */
 
 .guestbook {
@@ -1480,18 +1503,9 @@
         cette belle journée.
     </p>
 
+    <div id="guestbookStatus" class="saved-response" hidden></div>
+
     <form id="guestbookForm">
-
-        <div class="form-group">
-            <label for="guestName">Votre nom</label>
-
-            <input
-                type="text"
-                id="guestName"
-                placeholder="Ex. Jean Mukendi"
-                required
-            >
-        </div>
 
         <div class="form-group">
             <label for="guestMessage">Votre message</label>
@@ -1650,68 +1664,72 @@ function closeLightbox() {
 }
         
  const rsvpForm = document.getElementById("rsvpForm");
+let rsvpAlreadySubmitted = false;
+
+function verrouillerRsvp(saved) {
+    rsvpAlreadySubmitted = true;
+    if (saved) {
+        const attendanceLabel = saved.attendance === "present" ? "Présence confirmée" : "Ne pourra pas être présent";
+        document.querySelector('input[name="presence"][value="' + saved.attendance + '"]').checked = true;
+        document.getElementById("nombre").value = String(saved.guest_count);
+        document.getElementById("telephone").value = saved.guest_phone || "";
+        document.getElementById("boisson").value = saved.drink_choice || "";
+        const msg = document.getElementById("rsvpMessage");
+        msg.textContent = "Votre réponse a déjà été enregistrée : " + attendanceLabel + ". Vos informations sont conservées et ne peuvent plus être modifiées.";
+    }
+    rsvpForm.querySelectorAll("input, select, textarea").forEach(el => {
+        if (el.id !== "nom") el.disabled = true;
+    });
+    const submit = rsvpForm.querySelector('button[type="submit"]');
+    if (submit) submit.hidden = true;
+}
 
 if (rsvpForm) {
     rsvpForm.addEventListener("submit", async function(event) {
         event.preventDefault();
+        if (rsvpAlreadySubmitted) return;
 
         const nom = document.getElementById("nom").value;
-        const telephone = document.getElementById("telephone").value;
+        const telephone = document.getElementById("telephone").value.trim();
         const presence = document.querySelector('input[name="presence"]:checked')?.value;
         const nombre = document.getElementById("nombre").value;
-
         const rsvpMessage = document.getElementById("rsvpMessage");
 
-        // Le formulaire n'enregistre des réponses que depuis un lien individuel.
         if (!invitationSlug || !guestSlug || !publicCode) {
             if (rsvpMessage) rsvpMessage.textContent = "Aperçu du modèle : les confirmations seront activées sur le lien individuel de chaque invité.";
             return;
         }
         if (!invite || !invite.guest_id) {
             if (rsvpMessage) rsvpMessage.textContent = "Le lien de cette invitation n'a pas pu être vérifié. Veuillez réessayer avec votre lien personnel.";
-            console.error("Invité non identifié.");
             return;
         }
 
-        const { data, error } = await supabaseClient.rpc(
-    "submit_rsvp",
-    {
-        p_invitation_slug: invitationSlug,
-        p_guest_slug: guestSlug,
-        p_public_code: publicCode,
-        p_attendance: presence,
-        p_guest_count: Number(nombre),
-        p_drink_choice: document.getElementById("boisson").value || null
-    }
-);
+        const submit = rsvpForm.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        submit.textContent = "Enregistrement…";
+        const { error } = await supabaseClient.rpc("submit_rsvp", {
+            p_invitation_slug: invitationSlug,
+            p_guest_slug: guestSlug,
+            p_public_code: publicCode,
+            p_attendance: presence,
+            p_guest_count: Number(nombre),
+            p_guest_phone: telephone,
+            p_drink_choice: document.getElementById("boisson").value || null
+        });
 
         if (error) {
-            console.error("Erreur lors de l'enregistrement du RSVP :", error);
-
-            if (rsvpMessage) {
-                rsvpMessage.innerHTML =
-                    "Une erreur est survenue. Veuillez réessayer.";
-            }
-
+            console.error("Erreur RSVP:", error);
+            rsvpMessage.textContent = error.message?.includes("déjà enregistrée")
+                ? "Votre réponse avait déjà été enregistrée. Nous rechargeons les informations."
+                : "Une erreur est survenue. Veuillez réessayer.";
+            await chargerEtatSoumission();
+            submit.disabled = false;
+            submit.textContent = "💌 Confirmer ma présence";
             return;
         }
 
-        console.log("RSVP enregistré :", data);
-
-        if (rsvpMessage) {
-            rsvpMessage.innerHTML =
-                "Merci " + nom + " ! Votre confirmation a bien été enregistrée.";
-        }
-
-        rsvpForm.reset();
-
-        // Remettre automatiquement le nom de l'invité après reset
-        const nomInput = document.getElementById("nom");
-
-        if (nomInput) {
-            nomInput.value = invite.guest_name;
-            nomInput.readOnly = true;
-        }
+        rsvpMessage.textContent = "Merci " + nom + " ! Votre réponse est enregistrée. Elle restera disponible sur votre lien et ne pourra pas être envoyée une deuxième fois.";
+        await chargerEtatSoumission();
     });
 }
 
@@ -1857,8 +1875,8 @@ if (invite.table_number && numeroTable && blocTable) {
 }
 
 console.log("Nombre de personnes autorisées :", invite.allowed_guests);
+await chargerEtatSoumission();
 
-}
 }
 
 if (invitationSlug && guestIdentifier && guestSlug && publicCode) {
@@ -1871,56 +1889,65 @@ if (invitationSlug && guestIdentifier && guestSlug && publicCode) {
 <script>
     const guestbookForm = document.getElementById("guestbookForm");
 
+function verrouillerLivreOr(saved) {
+    guestbookForm.hidden = true;
+    const status = document.getElementById("guestbookStatus");
+    status.hidden = false;
+    const moderation = saved.is_published
+        ? "Votre message est publié dans le livre d’or."
+        : "Votre message est conservé. Il sera visible dans le livre d’or public après validation des mariés.";
+    status.innerHTML = "<strong>Message déjà envoyé.</strong><p>" + moderation + "</p><blockquote></blockquote>";
+    status.querySelector("blockquote").textContent = saved.message;
+}
+
+async function chargerEtatSoumission() {
+    if (!invitationSlug || !guestSlug || !publicCode || !invite?.guest_id) return;
+    const { data, error } = await supabaseClient.rpc("get_guest_submission_state", {
+        p_invitation_slug: invitationSlug,
+        p_guest_slug: guestSlug,
+        p_public_code: publicCode
+    });
+    if (error) {
+        console.error("État des réponses non chargé :", error);
+        return;
+    }
+    if (data?.rsvp) verrouillerRsvp(data.rsvp);
+    if (data?.guestbook) verrouillerLivreOr(data.guestbook);
+}
+
 if (guestbookForm) {
     guestbookForm.addEventListener("submit", async function(event) {
         event.preventDefault();
 
         const messageInput = document.getElementById("guestMessage");
-        const messageContainer = document.getElementById("guestbookMessages");
         const submitButton = guestbookForm.querySelector('button[type="submit"]');
-
         const message = messageInput.value.trim();
 
         if (!invitationSlug || !guestSlug || !publicCode || !invite?.guest_id) {
-            messageContainer.textContent = "Aperçu du modèle : le livre d’or sera activé sur le lien individuel de chaque invité.";
+            document.getElementById("guestbookMessages").textContent = "Aperçu du modèle : le livre d’or sera activé sur le lien individuel de chaque invité.";
             return;
         }
-
-        if (!message) {
-            return;
-        }
-
-        if (!invite || !invite.guest_id) {
-            console.error("Invité non identifié.");
-            alert("Impossible d'identifier votre invitation. Rechargez la page.");
-            return;
-        }
+        if (!message) return;
 
         submitButton.disabled = true;
-        submitButton.textContent = "Envoi en cours...";
+        submitButton.textContent = "Envoi en cours…";
 
-        const { error } = await supabaseClient.rpc(
-            "submit_guestbook_message",
-            {
-                p_invitation_slug: invitationSlug,
-                p_guest_slug: guestSlug,
-                p_public_code: publicCode,
-                p_message: message
-            }
-        );
+        const { error } = await supabaseClient.rpc("submit_guestbook_message", {
+            p_invitation_slug: invitationSlug,
+            p_guest_slug: guestSlug,
+            p_public_code: publicCode,
+            p_message: message
+        });
 
         if (error) {
-            console.error("Erreur lors de l'envoi du message :", error);
-            alert("Le message n'a pas pu être envoyé. Veuillez réessayer.");
+            console.error("Erreur livre d’or :", error);
+            await chargerEtatSoumission();
             submitButton.disabled = false;
             submitButton.textContent = "💌 Envoyer mon message";
             return;
         }
 
-        guestbookForm.reset();
-        submitButton.disabled = false;
-        submitButton.textContent = "💌 Envoyer mon message";
-
+        await chargerEtatSoumission();
         await chargerMessagesLivreOr();
     });
 }
