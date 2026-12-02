@@ -1693,7 +1693,6 @@ function verrouillerRsvp(saved) {
 if (rsvpForm) {
     rsvpForm.addEventListener("submit", async function(event) {
         event.preventDefault();
-        if (rsvpAlreadySubmitted) return;
 
         const nom = document.getElementById("nom").value;
         const telephone = document.getElementById("telephone").value.trim();
