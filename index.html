@@ -1710,6 +1710,7 @@ if (rsvpForm) {
             return;
         }
 
+        const wasPreviouslySubmitted = rsvpAlreadySubmitted;
         const submit = rsvpForm.querySelector('button[type="submit"]');
         submit.disabled = true;
         submit.textContent = "Enregistrement…";
@@ -1734,11 +1735,11 @@ if (rsvpForm) {
             return;
         }
 
-        rsvpMessage.textContent = rsvpAlreadySubmitted
+        rsvpMessage.textContent = wasPreviouslySubmitted
             ? "Votre réponse concernant votre présence a été mise à jour."
             : "Merci " + nom + " ! Vos informations ont été enregistrées. Vous pourrez modifier votre réponse concernant votre présence plus tard.";
         await chargerEtatSoumission();
-        rsvpMessage.textContent = rsvpAlreadySubmitted
+        rsvpMessage.textContent = wasPreviouslySubmitted
             ? "Votre réponse concernant votre présence a été mise à jour."
             : "Merci " + nom + " ! Vos informations ont été enregistrées. Vous pourrez modifier votre réponse concernant votre présence plus tard.";
     });
