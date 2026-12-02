@@ -1485,7 +1485,7 @@
     </div>
 
     <button type="submit" class="rsvp-button">
-        💌 Confirmer ma présence
+        💌 Envoyer mes informations
     </button>
 
     <div id="rsvpMessage"></div>
@@ -1667,21 +1667,27 @@ function closeLightbox() {
 let rsvpAlreadySubmitted = false;
 
 function verrouillerRsvp(saved) {
-    rsvpAlreadySubmitted = true;
+    rsvpAlreadySubmitted = Boolean(saved);
     if (saved) {
-        const attendanceLabel = saved.attendance === "present" ? "Présence confirmée" : "Ne pourra pas être présent";
-        document.querySelector('input[name="presence"][value="' + saved.attendance + '"]').checked = true;
+        const attendanceLabel = saved.attendance === "present" ? "Présence confirmée" : "Absence enregistrée";
+        const attendanceRadio = document.querySelector('input[name="presence"][value="' + saved.attendance + '"]');
+        if (attendanceRadio) attendanceRadio.checked = true;
         document.getElementById("nombre").value = String(saved.guest_count);
         document.getElementById("telephone").value = saved.guest_phone || "";
         document.getElementById("boisson").value = saved.drink_choice || "";
         const msg = document.getElementById("rsvpMessage");
-        msg.textContent = "Votre réponse a déjà été enregistrée : " + attendanceLabel + ". Vos informations sont conservées et ne peuvent plus être modifiées.";
+        msg.textContent = "Votre réponse est enregistrée : " + attendanceLabel + ". Vous pouvez encore modifier votre réponse concernant votre présence jusqu’au mariage.";
     }
     rsvpForm.querySelectorAll("input, select, textarea").forEach(el => {
-        if (el.id !== "nom") el.disabled = true;
+        // Seul le choix de présence reste modifiable après la première réponse.
+        if (el.id !== "nom" && el.name !== "presence") el.disabled = Boolean(saved);
     });
     const submit = rsvpForm.querySelector('button[type="submit"]');
-    if (submit) submit.hidden = true;
+    if (submit) {
+        submit.hidden = false;
+        submit.textContent = saved ? "🔄 Mettre à jour ma réponse" : "💌 Envoyer mes informations";
+        submit.disabled = false;
+    }
 }
 
 if (rsvpForm) {
@@ -1724,12 +1730,17 @@ if (rsvpForm) {
                 : "Une erreur est survenue. Veuillez réessayer.";
             await chargerEtatSoumission();
             submit.disabled = false;
-            submit.textContent = "💌 Confirmer ma présence";
+            submit.textContent = rsvpAlreadySubmitted ? "🔄 Mettre à jour ma réponse" : "💌 Envoyer mes informations";
             return;
         }
 
-        rsvpMessage.textContent = "Merci " + nom + " ! Votre réponse est enregistrée. Elle restera disponible sur votre lien et ne pourra pas être envoyée une deuxième fois.";
+        rsvpMessage.textContent = rsvpAlreadySubmitted
+            ? "Votre réponse concernant votre présence a été mise à jour."
+            : "Merci " + nom + " ! Vos informations ont été enregistrées. Vous pourrez modifier votre réponse concernant votre présence plus tard.";
         await chargerEtatSoumission();
+        rsvpMessage.textContent = rsvpAlreadySubmitted
+            ? "Votre réponse concernant votre présence a été mise à jour."
+            : "Merci " + nom + " ! Vos informations ont été enregistrées. Vous pourrez modifier votre réponse concernant votre présence plus tard.";
     });
 }
 
