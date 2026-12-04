@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hope Collection — Contrôle des entrées</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f2eb;color:#332e27;font-family:Arial,sans-serif;padding:22px}
+main{max-width:520px;margin:25px auto;background:#fff;border:1px solid #e7ddcd;border-radius:18px;padding:24px;box-shadow:0 12px 35px #392b1710}
+h1{font-family:Georgia,serif;font-weight:400;text-align:center;margin:0 0 8px}p.sub{text-align:center;color:#766d61;font-size:14px;line-height:1.6;margin:0 0 24px}
+label{display:block;font-size:13px;font-weight:700;margin:14px 0 7px}input{width:100%;padding:13px;border:1px solid #d9d0c3;border-radius:9px;font-size:16px}
+button{width:100%;border:0;border-radius:9px;padding:14px;background:#80663f;color:#fff;font-weight:700;font-size:15px;margin-top:15px;cursor:pointer}
+button.secondary{background:#eee8de;color:#453b2d}button:disabled{opacity:.5}
+#reader{width:100%;margin:18px auto;border-radius:12px;overflow:hidden}#reader video{border-radius:12px}
+.panel{padding:15px;border-radius:12px;background:#f8f5ef;margin-top:15px}
+.status{font-size:14px;line-height:1.5;margin-top:12px}.ok{color:#176b3a}.bad{color:#a12d2d}
+.small{font-size:12px;color:#81786c;text-align:center;margin-top:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Hope Collection</h1>
+<p class="sub">Contrôle des entrées<br>Scannez le QR Code présenté par chaque invité.</p>
+
+<section id="loginPanel">
+<label for="phone">Téléphone du compte organisateur</label>
+<input id="phone" type="tel" placeholder="+243..." autocomplete="tel">
+<label for="password">Mot de passe</label>
+<input id="password" type="password" placeholder="Mot de passe" autocomplete="current-password">
+<button id="loginBtn">Se connecter</button>
+<div id="loginMessage" class="status"></div>
+</section>
+
+<section id="scannerPanel" hidden>
+<div class="panel">
+<div id="signedAs"></div>
+<button id="startBtn">Démarrer le scan</button>
+<div id="reader"></div>
+<div id="scanMessage" class="status">Le scanner est prêt.</div>
+</div>
+<div id="guestPanel" class="panel" hidden>
+<strong id="guestName"></strong>
+<div id="guestDetails" class="status"></div>
+<label for="peopleCount">Nombre de personnes qui entrent maintenant</label>
+<input id="peopleCount" type="number" min="1" step="1" value="1">
+<button id="validateBtn">Valider l'entrée</button>
+<button id="nextBtn" class="secondary">Scanner une autre invitation</button>
+<div id="checkinMessage" class="status"></div>
+</div>
+<button id="logoutBtn" class="secondary">Déconnexion</button>
+</section>
+<p class="small">Accès réservé aux organisateurs et agents autorisés.</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+const SUPABASE_URL = "https://jxldnyoayvhxjwfkjens.supabase.co";
+const SUPABASE_KEY = "sb_publishable_qGHcuSmy3gsz4kKInkHdzw_wyJTSC08";
+const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+let scanner = null;
+let activeToken = null;
+let currentGuest = null;
+let scanning = false;
+
+function showSignedIn(session) {
+  $("loginPanel").hidden = Boolean(session);
+  $("scannerPanel").hidden = !session;
+  if (session) $("signedAs").textContent = "Connecté : " + (session.user.phone || "organisateur");
+}
+function message(id, text, good=false) {
+  $(id).textContent = text;
+  $(id).className = "status " + (good ? "ok" : "bad");
+}
+async function stopScanner() {
+  if (scanner && scanning) {
+    try { await scanner.stop(); } catch(e) {}
+    scanning = false;
+  }
+}
+async function startScanner() {
+  await stopScanner();
+  $("guestPanel").hidden = true;
+  $("scanMessage").textContent = "Autorisez la caméra si votre navigateur le demande.";
+  if (!scanner) scanner = new Html5Qrcode("reader");
+  try {
+    await scanner.start({facingMode:"environment"},{fps:10,qrbox:{width:250,height:250}},onScan,()=>{});
+    scanning = true;
+    $("startBtn").hidden = true;
+  } catch(e) {
+    message("scanMessage","Impossible d'ouvrir la caméra. Vérifiez l'autorisation du navigateur et utilisez une connexion HTTPS.");
+  }
+}
+async function onScan(decodedText) {
+  if (activeToken) return;
+  const prefix = "HCQR1:";
+  if (!decodedText.startsWith(prefix)) {
+    message("scanMessage","Ce QR Code ne correspond pas à une invitation Hope Collection.");
+    return;
+  }
+  activeToken = decodedText.slice(prefix.length).trim();
+  await stopScanner();
+  const {data,error} = await supabaseClient.rpc("preview_guest_checkin",{p_qr_token:activeToken});
+  if (error || !data) {
+    activeToken = null;
+    message("scanMessage",error?.message || "Invitation non reconnue.");
+    $("startBtn").hidden = false;
+    return;
+  }
+  currentGuest = data;
+  $("guestPanel").hidden = false;
+  $("guestName").textContent = data.guest_name;
+  $("guestDetails").textContent = data.couple_names + " · " + data.checked_in + "/" + data.allowed_guests + " place(s) déjà utilisée(s) · " + data.remaining + " restante(s)";
+  $("peopleCount").value = data.remaining > 0 ? "1" : "0";
+  $("peopleCount").max = data.remaining;
+  $("validateBtn").disabled = data.remaining < 1;
+  message("scanMessage",data.remaining > 0 ? "Invitation reconnue." : "Toutes les places de cette invitation ont déjà été utilisées.",data.remaining > 0);
+  $("checkinMessage").textContent = "";
+}
+$("loginBtn").addEventListener("click",async()=>{
+  $("loginBtn").disabled=true;
+  message("loginMessage","Connexion en cours…",true);
+  const {data,error}=await supabaseClient.auth.signInWithPassword({phone:$("phone").value.trim(),password:$("password").value});
+  $("loginBtn").disabled=false;
+  if(error){message("loginMessage",error.message);return;}
+  showSignedIn(data.session);
+});
+$("startBtn").addEventListener("click",startScanner);
+$("validateBtn").addEventListener("click",async()=>{
+  if(!activeToken || !currentGuest)return;
+  const count=Number($("peopleCount").value);
+  if(!Number.isInteger(count)||count<1||count>currentGuest.remaining){message("checkinMessage","Saisissez un nombre compris entre 1 et "+currentGuest.remaining+".");return;}
+  $("validateBtn").disabled=true;
+  const {data,error}=await supabaseClient.rpc("check_in_guest",{p_qr_token:activeToken,p_people_count:count});
+  if(error){message("checkinMessage",error.message);$("validateBtn").disabled=false;return;}
+  currentGuest=data;
+  $("guestDetails").textContent=data.couple_names+" · "+data.checked_in+"/"+data.allowed_guests+" place(s) utilisée(s) · "+data.remaining+" restante(s)";
+  message("checkinMessage","Entrée enregistrée avec succès.",true);
+  $("validateBtn").disabled=true;
+});
+$("nextBtn").addEventListener("click",async()=>{
+  activeToken=null;currentGuest=null;
+  $("guestPanel").hidden=true;$("startBtn").hidden=false;
+  await startScanner();
+});
+$("logoutBtn").addEventListener("click",async()=>{
+  await stopScanner();await supabaseClient.auth.signOut();showSignedIn(null);
+});
+supabaseClient.auth.getSession().then(({data})=>showSignedIn(data.session));
+</script>
+</body>
+</html>
