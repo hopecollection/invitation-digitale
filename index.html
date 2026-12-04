@@ -1053,7 +1053,15 @@
     line-height: 1.6;
 }
         
-    </style>
+    
+        .guest-qr-card { max-width: 420px; margin: 35px auto; padding: 28px 20px; background: #fffdf9; border: 1px solid rgba(168,137,88,.3); text-align: center; box-shadow: 0 12px 30px rgba(60,45,25,.07); }
+        .guest-qr-card h3 { font-size: 25px; font-weight: normal; margin-bottom: 10px; color: #39342e; }
+        .guest-qr-card p { font: 14px/1.7 Arial,sans-serif; color: #71685d; }
+        #guestQrCode { display: flex; justify-content: center; margin: 22px auto 12px; min-height: 210px; }
+        #guestQrCode img, #guestQrCode canvas { width: 210px !important; height: 210px !important; }
+        .guest-qr-note { font-size: 11px !important; letter-spacing: .5px; }
+
+</style>
 
 </head>
 
@@ -1399,6 +1407,14 @@
         <img src="images/couple-04.jpg" alt="Yannick et Nadège" onclick="openLightbox(this)">
         <img src="images/couple-05.jpg" alt="Yannick et Nadège" onclick="openLightbox(this)">
     </div>
+</section>
+
+
+<section class="guest-qr-card" id="guestQrSection" hidden>
+    <h3>Votre QR Code d'accès</h3>
+    <p>Présentez ce code à l'accueil le jour du mariage. Il correspond à votre invitation et à toutes les places qui vous sont réservées.</p>
+    <div id="guestQrCode" aria-label="QR Code personnel"></div>
+    <p class="guest-qr-note">Conservez ce QR Code et évitez de le partager publiquement.</p>
 </section>
 
     <section class="rsvp" id="rsvp">
@@ -1748,6 +1764,7 @@ if (rsvpForm) {
     </script>
 
 
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script>
@@ -1867,6 +1884,20 @@ async function chargerInvite() {
 
 if (invite) {
     appliquerDonneesInvitation(invite);
+    const qrSection = document.getElementById("guestQrSection");
+    const qrTarget = document.getElementById("guestQrCode");
+    if (qrSection && qrTarget && invite.qr_token && window.QRCode) {
+        qrTarget.replaceChildren();
+        new QRCode(qrTarget, {
+            text: "HCQR1:" + invite.qr_token,
+            width: 210,
+            height: 210,
+            colorDark: "#25211c",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.H
+        });
+        qrSection.hidden = false;
+    }
     const nomInput = document.getElementById("nom");
 
     if (nomInput) {
